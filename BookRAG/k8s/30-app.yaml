@@ -1,0 +1,41 @@
+# API + worker share a pod because the API saves uploads to /tmp and the worker reads them.
+# Keep replicas: 1 unless you move uploads to shared storage (RWX volume / S3).
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: bookrag, namespace: bookrag}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: bookrag}}
+  template:
+    metadata: {labels: {app: bookrag}}
+    spec:
+      imagePullSecrets: [{name: ghcr-pull}]
+      volumes: [{name: uploads, emptyDir: {}}]
+      containers:
+        - name: api
+          image: ghcr.io/mjoshionemind/bookrag:latest   # <-- your pushed image
+          ports: [{containerPort: 8000}]
+          envFrom: [{configMapRef: {name: bookrag-config}}, {secretRef: {name: bookrag-secret}}]
+          volumeMounts: [{name: uploads, mountPath: /tmp}]
+        - name: worker
+          image: ghcr.io/mjoshionemind/bookrag:latest
+          command: ["python","-m","workers.ingestion_worker"]
+          envFrom: [{configMapRef: {name: bookrag-config}}, {secretRef: {name: bookrag-secret}}]
+          volumeMounts: [{name: uploads, mountPath: /tmp}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: bookrag, namespace: bookrag}
+spec:
+  selector: {app: bookrag}
+  ports: [{port: 80, targetPort: 8000}]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: bookrag, namespace: bookrag}
+spec:
+  rules:
+    - host: bookrag.example.com
+      http:
+        paths:
+          - {path: /, pathType: Prefix, backend: {service: {name: bookrag, port: {number: 80}}}}

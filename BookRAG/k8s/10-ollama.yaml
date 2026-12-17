@@ -1,0 +1,40 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: ollama, namespace: bookrag}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: ollama}}
+  template:
+    metadata: {labels: {app: ollama}}
+    spec:
+      containers:
+        - name: ollama
+          image: ollama/ollama:latest
+          ports: [{containerPort: 11434}]
+          resources:
+            requests: {cpu: "2", memory: 6Gi}
+            limits: {memory: 8Gi}   # add nvidia.com/gpu: 1 here if you have a GPU node
+          volumeMounts: [{name: models, mountPath: /root/.ollama}]
+          lifecycle:
+            postStart:
+              exec:
+                command: ["/bin/sh","-c","sleep 5; ollama pull llama3.2:3b; ollama pull nomic-embed-text"]
+          readinessProbe: {httpGet: {path: /, port: 11434}, initialDelaySeconds: 10}
+      volumes:
+        - name: models
+          persistentVolumeClaim: {claimName: ollama-models}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: ollama-models, namespace: bookrag}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 20Gi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: ollama, namespace: bookrag}
+spec:
+  selector: {app: ollama}
+  ports: [{port: 11434}]
